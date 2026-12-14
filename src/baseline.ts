@@ -31,7 +31,7 @@ export function findingFingerprint(f: Pick<BaseFinding, "file" | "rule" | "messa
 export function saveBaseline(filePath: string, findings: BaseFinding[]): void {
   const payload: BaselineFile = {
     tool: "graphlint",
-    version: "0.2.0",
+    version: "0.3.0",
     generatedAt: new Date().toISOString(),
     fingerprints: Array.from(new Set(findings.map(findingFingerprint))).sort(),
   };
@@ -75,4 +75,66 @@ export function loadToolConfig(startDir = process.cwd()): ToolConfig {
   } catch {
     return {};
   }
+}
+
+function parseDisabledRules(line: string, toolName: string): Set<string> | null {
+  const re = new RegExp(`${toolName}-disable(?:-next-line|-line)?(?:\\s+([A-Z0-9,\\s_-]+))?`, "i");
+  const m = line.match(re);
+  if (!m) return null;
+  if (!m[1] || !m[1].trim()) return new Set(["*"]);
+  return new Set(
+    m[1]
+      .split(/[,\s]+/)
+      .map((r) => r.trim().toUpperCase())
+      .filter(Boolean)
+  );
+}
+
+export function collectInlineSuppressions(content: string, toolName = "graphlint"): Map<number, Set<string>> {
+  const map = new Map<number, Set<string>>();
+  const lines = content.split(/\r?\n/);
+  const nextRe = new RegExp(`${toolName}-disable-next-line`, "i");
+  const sameRe = new RegExp(`${toolName}-disable-line`, "i");
+
+  lines.forEach((raw, idx) => {
+    const lineNo = idx + 1;
+    if (nextRe.test(raw)) {
+      const rules = parseDisabledRules(raw, toolName);
+      if (rules) map.set(lineNo + 1, rules);
+    } else if (sameRe.test(raw)) {
+      const rules = parseDisabledRules(raw, toolName);
+      if (rules) map.set(lineNo, rules);
+    }
+  });
+  return map;
+}
+
+export function applyInlineSuppressions<T extends BaseFinding>(
+  findings: T[],
+  fileContents: Map<string, string>,
+  toolName = "graphlint"
+): { findings: T[]; suppressedCount: number } {
+  const cache = new Map<string, Map<number, Set<string>>>();
+  const kept: T[] = [];
+  let suppressedCount = 0;
+
+  for (const f of findings) {
+    const text = fileContents.get(f.file);
+    if (!text) {
+      kept.push(f);
+      continue;
+    }
+    let supMap = cache.get(f.file);
+    if (!supMap) {
+      supMap = collectInlineSuppressions(text, toolName);
+      cache.set(f.file, supMap);
+    }
+    const lineSup = supMap.get(f.line);
+    if (lineSup && (lineSup.has("*") || lineSup.has(f.rule.toUpperCase()))) {
+      suppressedCount++;
+      continue;
+    }
+    kept.push(f);
+  }
+  return { findings: kept, suppressedCount };
 }

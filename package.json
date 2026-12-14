@@ -1,6 +1,6 @@
 {
   "name": "@farryq/graphlint",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Zero-dependency local GraphQL schema (.graphql/.gql) & server security auditor — catches unbounded list DoS, circular self-references, exposed secret fields, scalar mutations & prod introspection in CI.",
   "type": "module",
   "license": "MIT",

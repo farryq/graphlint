@@ -1,5 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { auditPath, buildDemoReport } from "./auditor.js";
-import { filterFindings, loadBaseline, loadToolConfig, saveBaseline } from "./baseline.js";
+import { applyInlineSuppressions, filterFindings, loadBaseline, loadToolConfig, saveBaseline } from "./baseline.js";
 import { renderMarkdown, renderSarif, renderTerminal } from "./reporter.js";
 
 function argValue(args: string[], flag: string): string | undefined {
@@ -10,12 +12,12 @@ function argValue(args: string[], flag: string): string | undefined {
 function main(): void {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
-    console.log(`graphlint v0.2.0 — Zero-dependency static security auditor
+    console.log(`graphlint v0.3.0 — Zero-dependency static security auditor
 
 Usage:
   graphlint [path] [--json | --sarif | --markdown]
                [--save-baseline <file>] [--baseline <file>]
-               [--ignore-rules R1,R2] [--fail-on critical|high|medium|low]
+               [--ignore-rules R1,R2] [--output <file>] [--fail-on critical|high|medium|low]
   graphlint --demo`);
     return;
   }
@@ -25,7 +27,8 @@ Usage:
   const isSarif = args.includes("--sarif");
   const isMarkdown = args.includes("--markdown");
   const saveBaselinePath = argValue(args, "--save-baseline");
-  const target = args.find((a, i) => !a.startsWith("-") && !["--save-baseline", "--baseline", "--ignore-rules", "--fail-on", "--expr", "--pattern", "--token"].includes(args[i - 1] ?? "")) ?? ".";
+  const outputPath = argValue(args, "--output");
+  const target = args.find((a, i) => !a.startsWith("-") && !["--save-baseline", "--baseline", "--ignore-rules", "--output", "--fail-on", "--expr", "--pattern", "--token"].includes(args[i - 1] ?? "")) ?? ".";
 
   const config = isDemo ? {} : loadToolConfig(process.cwd());
   const baselinePath = argValue(args, "--baseline") ?? config.baseline;
@@ -36,6 +39,27 @@ Usage:
   const failOn = argValue(args, "--fail-on") ?? config.failOn;
 
   const report = isDemo ? buildDemoReport() : auditPath(target);
+
+  if (!isDemo && report.findings.length > 0 && fs.existsSync(target)) {
+    const absTarget = path.resolve(target);
+    const baseDir = fs.statSync(absTarget).isDirectory() ? absTarget : path.dirname(absTarget);
+    const contentMap = new Map<string, string>();
+    for (const f of report.findings) {
+      if (contentMap.has(f.file)) continue;
+      const candidate = fs.statSync(absTarget).isFile() ? absTarget : path.join(baseDir, f.file);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        contentMap.set(f.file, fs.readFileSync(candidate, "utf8"));
+      }
+    }
+    const afterInline = applyInlineSuppressions(report.findings, contentMap);
+    if (afterInline.suppressedCount > 0) {
+      const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
+      for (const f of afterInline.findings) bySeverity[f.severity]++;
+      report.findings = afterInline.findings;
+      report.totalFindings = afterInline.findings.length;
+      report.bySeverity = bySeverity;
+    }
+  }
 
   if (saveBaselinePath) {
     saveBaseline(saveBaselinePath, report.findings);
@@ -51,10 +75,19 @@ Usage:
     report.bySeverity = bySeverity;
   }
 
-  if (isSarif) console.log(renderSarif(report));
-  else if (isMarkdown) console.log(renderMarkdown(report));
-  else if (isJson) console.log(JSON.stringify(report, null, 2));
-  else console.log(renderTerminal(report));
+  const rendered = isSarif
+    ? renderSarif(report)
+    : isMarkdown
+      ? renderMarkdown(report)
+      : isJson
+        ? JSON.stringify(report, null, 2)
+        : renderTerminal(report);
+
+  if (outputPath) {
+    fs.writeFileSync(outputPath, rendered + "\n", "utf8");
+  } else {
+    console.log(rendered);
+  }
 
   if (!isDemo && failOn) {
     const order = ["low", "medium", "high", "critical"];

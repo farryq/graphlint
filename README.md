@@ -33,3 +33,20 @@ npx @farryq/graphlint . --baseline .graphlint-baseline.json --fail-on high --mar
 ```
 
 Supports optional `.graphlintrc.json` config (`ignoreRules`, `failOn`, `baseline`).
+
+## Inline Suppression & GitHub Action (v0.3.0)
+
+Silence vetted exceptions right at the line of code:
+```text
+// graphlint-disable-next-line RULE_ID
+# graphlint-disable-line
+```
+
+Write reports cleanly to disk with `--output report.sarif`, or use directly in GitHub Actions:
+```yaml
+- uses: farryq/graphlint@v0.3.0
+  with:
+    path: .
+    fail-on: high
+    sarif-file: graphlint.sarif
+```
