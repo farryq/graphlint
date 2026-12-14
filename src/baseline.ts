@@ -1,0 +1,78 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Severity } from "./auditor.js";
+
+export interface BaseFinding {
+  file: string;
+  line: number;
+  rule: string;
+  severity: Severity;
+  message: string;
+  fix: string;
+}
+
+export interface ToolConfig {
+  ignoreRules?: string[];
+  failOn?: Severity;
+  baseline?: string;
+}
+
+export interface BaselineFile {
+  tool: string;
+  version: string;
+  generatedAt: string;
+  fingerprints: string[];
+}
+
+export function findingFingerprint(f: Pick<BaseFinding, "file" | "rule" | "message">): string {
+  return `${f.file}|${f.rule}|${f.message}`;
+}
+
+export function saveBaseline(filePath: string, findings: BaseFinding[]): void {
+  const payload: BaselineFile = {
+    tool: "graphlint",
+    version: "0.2.0",
+    generatedAt: new Date().toISOString(),
+    fingerprints: Array.from(new Set(findings.map(findingFingerprint))).sort(),
+  };
+  fs.writeFileSync(filePath, JSON.stringify(payload, null, 2) + "\n", "utf8");
+}
+
+export function loadBaseline(filePath: string): Set<string> {
+  if (!fs.existsSync(filePath)) return new Set();
+  const data = JSON.parse(fs.readFileSync(filePath, "utf8")) as Partial<BaselineFile>;
+  return new Set(Array.isArray(data.fingerprints) ? data.fingerprints : []);
+}
+
+export function filterFindings<T extends BaseFinding>(
+  findings: T[],
+  options: { baseline?: Set<string>; ignoreRules?: string[] }
+): { findings: T[]; suppressedCount: number } {
+  const ignored = new Set((options.ignoreRules ?? []).map((r) => r.trim().toUpperCase()).filter(Boolean));
+  const kept: T[] = [];
+  let suppressedCount = 0;
+
+  for (const f of findings) {
+    if (ignored.has(f.rule.toUpperCase())) {
+      suppressedCount++;
+      continue;
+    }
+    if (options.baseline && options.baseline.has(findingFingerprint(f))) {
+      suppressedCount++;
+      continue;
+    }
+    kept.push(f);
+  }
+  return { findings: kept, suppressedCount };
+}
+
+export function loadToolConfig(startDir = process.cwd()): ToolConfig {
+  const candidate = path.join(path.resolve(startDir), ".graphlintrc.json");
+  if (!fs.existsSync(candidate)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(candidate, "utf8")) as ToolConfig;
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}

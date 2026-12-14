@@ -21,3 +21,15 @@ npx @farryq/graphlint . --sarif > graphlint.sarif
 
 ## License
 MIT
+
+## CI Baseline Diffing & PR Markdown (v0.2.0)
+
+```bash
+# Snapshot existing findings once
+npx @farryq/graphlint . --save-baseline .graphlint-baseline.json
+
+# Fail PRs only on newly introduced issues + emit Markdown summary
+npx @farryq/graphlint . --baseline .graphlint-baseline.json --fail-on high --markdown
+```
+
+Supports optional `.graphlintrc.json` config (`ignoreRules`, `failOn`, `baseline`).
