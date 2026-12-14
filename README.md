@@ -1,0 +1,23 @@
+# graphlint
+
+Zero-dependency local **GraphQL Schema (`.graphql`/`.gql`) & Server Security Auditor** — catches unbounded list DoS, circular self-references, exposed credential fields, positional-arg & scalar-returning mutations, missing descriptions, and unconditional production introspection in CI.
+
+## Quick Start
+
+```bash
+npx @farryq/graphlint --demo
+npx @farryq/graphlint . --sarif > graphlint.sarif
+```
+
+## Rules (8)
+- `GQL001-UNBOUNDED-LIST-FIELD` (High) — `Query` list field missing pagination args (`first`/`limit`/`after`)
+- `GQL002-SENSITIVE-FIELD-EXPOSED` (Critical) — `passwordHash`/`apiKey`/`secretKey`/`ssn` exposed on GraphQL type
+- `GQL003-MUTATION-MISSING-INPUT-TYPE` (Medium) — mutation with > 3 positional arguments instead of `input` object
+- `GQL004-DEPRECATED-WITHOUT-REASON` (Low) — `@deprecated` without explicit `reason:`
+- `GQL005-MISSING-FIELD-DESCRIPTION` (Low) — root `Query`/`Mutation` field missing docstring
+- `GQL006-CIRCULAR-SELF-REFERENCE` (High) — self-referential list field without pagination (nested DoS)
+- `GQL007-MUTATION-RETURNS-SCALAR` (Medium) — mutation returning bare scalar instead of payload type
+- `GQL008-INTROSPECTION-ENABLED-PROD` (High) — unconditional `introspection: true` / `playground: true`
+
+## License
+MIT
