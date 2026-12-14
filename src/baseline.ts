@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { Severity } from "./auditor.js";
@@ -31,7 +32,7 @@ export function findingFingerprint(f: Pick<BaseFinding, "file" | "rule" | "messa
 export function saveBaseline(filePath: string, findings: BaseFinding[]): void {
   const payload: BaselineFile = {
     tool: "graphlint",
-    version: "0.3.0",
+    version: "0.4.0",
     generatedAt: new Date().toISOString(),
     fingerprints: Array.from(new Set(findings.map(findingFingerprint))).sort(),
   };
@@ -137,4 +138,22 @@ export function applyInlineSuppressions<T extends BaseFinding>(
     kept.push(f);
   }
   return { findings: kept, suppressedCount };
+}
+
+export function getStagedFiles(cwd = process.cwd()): string[] {
+  try {
+    const out = execFileSync("git", ["diff", "--cached", "--name-only", "--diff-filter=ACM"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return out
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((rel) => path.resolve(cwd, rel))
+      .filter((abs) => fs.existsSync(abs) && fs.statSync(abs).isFile());
+  } catch {
+    return [];
+  }
 }

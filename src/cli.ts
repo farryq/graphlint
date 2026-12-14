@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { auditPath, buildDemoReport } from "./auditor.js";
-import { applyInlineSuppressions, filterFindings, loadBaseline, loadToolConfig, saveBaseline } from "./baseline.js";
+import { applyInlineSuppressions, filterFindings, getStagedFiles, loadBaseline, loadToolConfig, saveBaseline } from "./baseline.js";
 import { renderMarkdown, renderSarif, renderTerminal } from "./reporter.js";
 
 function argValue(args: string[], flag: string): string | undefined {
@@ -12,12 +12,12 @@ function argValue(args: string[], flag: string): string | undefined {
 function main(): void {
   const args = process.argv.slice(2);
   if (args.includes("-h") || args.includes("--help")) {
-    console.log(`graphlint v0.3.0 — Zero-dependency static security auditor
+    console.log(`graphlint v0.4.0 — Zero-dependency static security auditor
 
 Usage:
   graphlint [path] [--json | --sarif | --markdown]
                [--save-baseline <file>] [--baseline <file>]
-               [--ignore-rules R1,R2] [--output <file>] [--fail-on critical|high|medium|low]
+               [--staged] [--quiet] [--ignore-rules R1,R2] [--output <file>] [--fail-on critical|high|medium|low]
   graphlint --demo`);
     return;
   }
@@ -26,6 +26,8 @@ Usage:
   const isJson = args.includes("--json");
   const isSarif = args.includes("--sarif");
   const isMarkdown = args.includes("--markdown");
+  const isStaged = args.includes("--staged");
+  const isQuiet = args.includes("--quiet");
   const saveBaselinePath = argValue(args, "--save-baseline");
   const outputPath = argValue(args, "--output");
   const target = args.find((a, i) => !a.startsWith("-") && !["--save-baseline", "--baseline", "--ignore-rules", "--output", "--fail-on", "--expr", "--pattern", "--token"].includes(args[i - 1] ?? "")) ?? ".";
@@ -39,6 +41,21 @@ Usage:
   const failOn = argValue(args, "--fail-on") ?? config.failOn;
 
   const report = isDemo ? buildDemoReport() : auditPath(target);
+
+  if (isStaged && !isDemo) {
+    const staged = getStagedFiles(process.cwd());
+    const mergedFindings = [];
+    for (const fp of staged) {
+      const sub = auditPath(fp);
+      mergedFindings.push(...sub.findings);
+    }
+    const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
+    for (const f of mergedFindings) bySeverity[f.severity]++;
+    report.scannedFiles = staged.length;
+    report.findings = mergedFindings;
+    report.totalFindings = mergedFindings.length;
+    report.bySeverity = bySeverity;
+  }
 
   if (!isDemo && report.findings.length > 0 && fs.existsSync(target)) {
     const absTarget = path.resolve(target);
@@ -85,7 +102,7 @@ Usage:
 
   if (outputPath) {
     fs.writeFileSync(outputPath, rendered + "\n", "utf8");
-  } else {
+  } else if (!isQuiet || report.totalFindings > 0) {
     console.log(rendered);
   }
 
