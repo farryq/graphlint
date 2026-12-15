@@ -46,6 +46,28 @@ export function lintGraphqlContent(content: string, fileLabel = "schema.graphql"
       });
     }
 
+    if (/\ballowBatchedHttpRequests\s*:\s*true\b/.test(trimmed)) {
+      findings.push({
+        file: fileLabel,
+        line: lineNo,
+        rule: "GQL009-BATCHED-HTTP-UNBOUNDED",
+        severity: "high",
+        message: "Unbounded GraphQL HTTP query batching (allowBatchedHttpRequests: true) enables rate-limit bypass and DoS.",
+        fix: "Disable batching or enforce strict batch size and per-operation complexity caps.",
+      });
+    }
+
+    if (/\b(?:new\s+ApolloServer|createYoga)\s*\(/.test(trimmed) && !/validationRules|depthLimit|complexity/i.test(content)) {
+      findings.push({
+        file: fileLabel,
+        line: lineNo,
+        rule: "GQL010-MISSING-DEPTH-LIMIT",
+        severity: "high",
+        message: "GraphQL server instantiation omits query depth/complexity validationRules.",
+        fix: "Add graphql-depth-limit or query-complexity validation rules to prevent nested DoS queries.",
+      });
+    }
+
     if (!isSchemaFile) return;
 
     if (trimmed.startsWith('"""') || trimmed.startsWith('"')) {
